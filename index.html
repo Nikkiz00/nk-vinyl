@@ -185,6 +185,7 @@
     <div class="seg" id="armSeg"></div>
     <h3>Suono</h3>
     <label class="toggle"><span>Fruscio del vinile</span><input type="checkbox" id="crackle"></label>
+    <label class="toggle"><span>Suono scratch quando trascini il disco</span><input type="checkbox" id="scratchSnd"></label>
     <h3>Spotify</h3>
     <p class="hint">L'audio esce dall'app Spotify. NK Vinyl mostra il disco e comanda la riproduzione (play/pausa/salto richiedono Premium).</p>
     <p class="hint">Redirect URI da inserire nella dashboard Spotify:</p>
@@ -528,6 +529,7 @@ recWrap.addEventListener('pointermove', e => {
     const P = getPos();
     P.rx = clamp(moving.P.rx + (e.clientX - moving.x) / L.Sz, -2.2, 1.2);
     P.ry = clamp(moving.P.ry + (e.clientY - moving.y) / L.Sz, -1.6, 1.6);
+    scratch.slide(Math.hypot(e.movementX || 0, e.movementY || 0));
     layout(); return;
   }
   if (press && !scrub && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) {
@@ -535,7 +537,7 @@ recWrap.addEventListener('pointermove', e => {
   }
   if (!scrub) return;
   let a = angAt(e), d = a - scrub.last; if (d > 180) d -= 360; if (d < -180) d += 360; scrub.last = a;
-  rot += d; scrub.moved += Math.abs(d);
+  rot += d; scrub.moved += Math.abs(d); scratch.push(d);
   scrub.ms = clamp(scrub.ms + d / 360 * SCRUB_MS_PER_TURN, 0, S.duration - 500);
   S.progress = scrub.ms; S.lastTick = performance.now();
   if (scrub.moved > 3) showScrub(e, (d >= 0 ? '⏩ ' : '⏪ ') + fmt(scrub.ms));
@@ -595,7 +597,7 @@ function frame() {
   $('#fill').style.width = (100 * S.progress / S.duration) + '%';
   $('#pos').textContent = fmt(S.progress); $('#dur').textContent = fmt(S.duration);
   $('#playIcon').innerHTML = S.playing ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
-  crackle.update(spinV / RPM_DEG);
+  crackle.update(spinV / RPM_DEG); scratch.tick(dt);
   requestAnimationFrame(frame);
 }
 
@@ -627,6 +629,50 @@ const crackle = (() => {
 $('#crackle').checked = crackle.on;
 $('#crackle').onchange = e => crackle.set(e.target.checked);
 document.addEventListener('pointerdown', () => { if (crackle.on) crackle.set(true); }, { once: true });
+
+/* ===================== Scratch =====================
+   Spotify non lascia toccare il suo audio, quindi il suono dello scratch è sintetizzato:
+   rumore filtrato + un tono che sale e scende con la velocità della mano. */
+const scratch = (() => {
+  let ctx, bp, ng, osc, og, sg, on = store.get('scratch', true), vel = 0, slideV = 0;
+  function init() {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+    bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 4;
+    ng = ctx.createGain(); ng.gain.value = 0; noise.connect(bp).connect(ng).connect(ctx.destination);
+    osc = ctx.createOscillator(); osc.type = 'sawtooth';
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+    og = ctx.createGain(); og.gain.value = 0; osc.connect(lp).connect(og).connect(ctx.destination);
+    // fruscio morbido quando sposti il vinile
+    const n2 = ctx.createBufferSource(); n2.buffer = buf; n2.loop = true;
+    const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 700;
+    sg = ctx.createGain(); sg.gain.value = 0; n2.connect(lp2).connect(sg).connect(ctx.destination);
+    noise.start(); osc.start(); n2.start();
+  }
+  const ensure = () => { if (on && !ctx) init(); if (ctx?.state === 'suspended') ctx.resume(); };
+  return {
+    get on() { return on; },
+    set(v) { on = v; store.set('scratch', v); if (v) ensure(); },
+    push(deg) { if (!on) return; ensure(); vel += deg; },           // gradi mossi in questo frame
+    slide(px) { if (!on) return; ensure(); slideV += px; },
+    tick(dt) {
+      if (!ctx) return;
+      const t = ctx.currentTime, v = Math.abs(vel) / Math.max(dt, .008); // gradi al secondo
+      const lvl = on ? Math.min(1, v / 500) : 0, up = vel >= 0;
+      bp.frequency.setTargetAtTime(250 + Math.min(v, 1500) * (up ? 2.2 : 1.6), t, .015);
+      osc.frequency.setTargetAtTime(70 + Math.min(v, 1500) * (up ? .55 : .4), t, .015);
+      ng.gain.setTargetAtTime(.55 * lvl, t, lvl ? .01 : .04);
+      og.gain.setTargetAtTime(.10 * lvl, t, lvl ? .01 : .04);
+      const sl = on ? Math.min(1, slideV / Math.max(dt, .008) / 1500) : 0;
+      sg.gain.setTargetAtTime(.25 * sl, t, .05);
+      vel = 0; slideV = 0;
+    }
+  };
+})();
+$('#scratchSnd').checked = scratch.on;
+$('#scratchSnd').onchange = e => scratch.set(e.target.checked);
 
 /* ===================== Demo ===================== */
 function demoArt(h1, h2, h3, seed) {
