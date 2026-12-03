@@ -24,6 +24,28 @@
   }
   .stage { position: fixed; inset: 0; perspective: 1600px; touch-action: none; }
 
+  /* ---------- Sfondo animato con i colori della copertina ---------- */
+  .bgfx { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 1.2s; }
+  body.fxbg .bgfx { opacity: 1; }
+  .bgfx i { position: absolute; width: 75vmax; height: 75vmax; border-radius: 50%; mix-blend-mode: screen; opacity: .28;
+    transition: background 1.5s; will-change: transform; animation: drift 26s ease-in-out infinite alternate; }
+  .bgfx i:nth-child(1) { left: -25vmax; top: -30vmax; background: radial-gradient(circle, var(--c1, #345) 0, transparent 62%); }
+  .bgfx i:nth-child(2) { right: -30vmax; top: -10vmax; background: radial-gradient(circle, var(--c2, #534) 0, transparent 62%); animation-duration: 31s; animation-delay: -9s; }
+  .bgfx i:nth-child(3) { left: 10vmax; bottom: -40vmax; background: radial-gradient(circle, var(--c3, #354) 0, transparent 62%); animation-duration: 37s; animation-delay: -17s; }
+  @keyframes drift { 0% { transform: translate(0,0) scale(1); } 50% { transform: translate(12vmax, 8vmax) scale(1.15); } 100% { transform: translate(-8vmax, 14vmax) scale(.92); } }
+  .bgfx b { position: absolute; inset: 0; background: radial-gradient(60% 60% at 50% 50%, var(--c1, #345), transparent 70%); opacity: 0; }
+  body.playing.fxbg .bgfx b { animation: pulse 1.9s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 0; } 50% { opacity: .10; } }
+
+  /* ---------- Testo della canzone ---------- */
+  .lyrics { position: fixed; left: 50%; bottom: 92px; z-index: 5; transform: translateX(-50%); width: min(92vw, 720px); text-align: center; pointer-events: none;
+    padding: 8px 16px; border-radius: 16px; background: rgba(0,0,0,.28); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: bottom .6s, opacity .4s; }
+  .lyrics:empty, body.nolyrics .lyrics { display: none; }
+  body.idle .lyrics { bottom: max(18px, env(safe-area-inset-bottom)); }
+  .lyrics .now { font-size: clamp(16px, 2.3vw, 24px); font-weight: 700; line-height: 1.25; text-shadow: 0 2px 10px rgba(0,0,0,.5); }
+  .lyrics .nx { font-size: clamp(12px, 1.5vw, 15px); color: var(--muted); margin-top: 3px; }
+  .iconbtn.rpm { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
   /* ---------- Copertina ---------- */
   .sleeve {
     position: absolute; z-index: 2; border-radius: 3px; cursor: pointer;
@@ -54,8 +76,9 @@
                      transparent 180deg, rgba(255,255,255,.14) 194deg, rgba(255,255,255,.03) 206deg, transparent 218deg),
       conic-gradient(from 45deg, transparent 0deg, rgba(255,255,255,.07) 10deg, transparent 22deg, transparent 180deg, rgba(255,255,255,.05) 190deg, transparent 202deg),
       radial-gradient(circle at 32% 26%, rgba(255,255,255,.07), transparent 45%);
-    mix-blend-mode: screen; }
+    mix-blend-mode: screen; transform: rotate(var(--tilt, 0deg)); transition: transform .25s ease-out; }
   .recordWrap .holo { display: none; mix-blend-mode: color-dodge; opacity: .35;
+    transform: rotate(calc(var(--tilt, 0deg) * -2)); transition: transform .25s ease-out;
     background: conic-gradient(from 0deg, #ff4d6d, #ffd166, #06d6a0, #4cc9f0, #b5179e, #ff4d6d); }
   body.holo .recordWrap .holo { display: block; }
 
@@ -125,6 +148,7 @@
 </style>
 </head>
 <body>
+<div class="bgfx" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
 <div class="stage" id="stage">
   <div class="recordWrap" id="recordWrap"><canvas id="record" width="1400" height="1400"></canvas><div class="holo"></div><div class="sheen"></div></div>
   <div class="sleeve" id="sleeve"></div>
@@ -149,11 +173,13 @@
 <div class="scrubTime" id="scrubTime">0:00</div>
 
 <div class="toast" id="toast"></div>
+<div class="lyrics" id="lyrics"></div>
 <div class="top">
   <button class="iconbtn spotify" id="spotifyBtn" title="Apri in Spotify">
     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#06130b"/><path d="M6.5 9.3c3.8-1.1 8-.8 11.2 1M7.2 12.4c3.1-.9 6.6-.6 9.3.9M7.8 15.3c2.5-.7 5.1-.5 7.3.7" stroke="#1ed760" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
     <span>Spotify</span>
   </button>
+  <button class="iconbtn rpm" id="rpmBtn" title="Velocità del disco">33</button>
   <button class="iconbtn" id="fsBtn" title="Schermo intero">⛶</button>
   <button class="iconbtn" id="openSettings" title="Impostazioni">⚙︎</button>
 </div>
@@ -175,8 +201,10 @@
     <h3>Effetto vinile</h3>
     <div class="seg" id="patSeg"></div>
     <label class="toggle"><span>Riflessi olografici</span><input type="checkbox" id="holo"></label>
+    <label class="toggle"><span>Riflessi che seguono il movimento</span><input type="checkbox" id="tiltT"></label>
+    <label class="toggle"><span>Sfondo animato con i colori</span><input type="checkbox" id="bgfxT"></label>
     <h3>Posizione</h3>
-    <p class="hint">Tieni premuto il vinile per spostarlo (anche sopra la copertina). Trascina la copertina per spostarla un po'.</p>
+    <p class="hint">Tieni premuto il vinile per spostarlo. Se lo lasci sulla copertina si aggancia al centro e la segue. Trascina la copertina per spostarla un po'.</p>
     <div class="row" style="margin-top:4px">
       <button class="btn" id="vinylOnTop">Vinile sopra la copertina</button>
       <button class="btn" id="resetPos">Ripristina posizioni</button>
@@ -186,6 +214,10 @@
     <h3>Suono</h3>
     <label class="toggle"><span>Fruscio del vinile</span><input type="checkbox" id="crackle"></label>
     <label class="toggle"><span>Suono scratch quando trascini il disco</span><input type="checkbox" id="scratchSnd"></label>
+    <label class="toggle"><span>Clic della puntina</span><input type="checkbox" id="needleSnd"></label>
+    <h3>Testo</h3>
+    <label class="toggle"><span>Mostra il testo della canzone</span><input type="checkbox" id="lyricsT"></label>
+    <p class="hint">I testi arrivano da LRCLIB, un archivio libero: alcuni brani non ce l'hanno.</p>
     <h3>Spotify</h3>
     <p class="hint">L'audio esce dall'app Spotify. NK Vinyl mostra il disco e comanda la riproduzione (play/pausa/salto richiedono Premium).</p>
     <p class="hint">Redirect URI da inserire nella dashboard Spotify:</p>
@@ -410,6 +442,7 @@ function loadArt(src) {
     const r = document.documentElement.style, b = currentPal.base;
     r.setProperty('--bg1', rgb(shade(b, -.55))); r.setProperty('--bg2', rgb(shade(b, -.88)));
     r.setProperty('--accent', rgb(shade(currentPal.colors[0], .35)));
+    const cs = currentPal.colors; [0, 1, 2].forEach(i => r.setProperty('--c' + (i + 1), rgb(cs[i % cs.length])));
     drawRecord(currentPal);
   };
   img.onerror = () => drawRecord(currentPal);
@@ -467,11 +500,13 @@ function layout() {
   // posizioni scelte dall'utente (in unità della copertina, salvate per verticale/orizzontale)
   const P = getPos(), bsx = sx, bsy = sy;
   sx = bsx + P.sx * Sz; sy = bsy + P.sy * Sz;
-  if (!portrait) { rx = out ? bsx + Sz * 1.22 + P.rx * Sz : sx + Sz * .55; ry = out ? bsy + Sz / 2 + P.ry * Sz : sy + Sz / 2; }
-  else           { rx = out ? bsx + Sz * .56 + P.rx * Sz : sx + Sz * .56; ry = out ? bsy + Sz * 1.22 + P.ry * Sz : sy + Sz * .55; }
-  const onTop = out && rx > sx && rx < sx + Sz && ry > sy && ry < sy + Sz;   // vinile appoggiato sulla copertina
-  const D = Sz * .97;
-  L = { Sz, D, rx, ry, out, portrait, onTop };
+  const O = portrait ? [.56, 1.22] : [1.22, .5], I = portrait ? [.56, .55] : [.55, .5];   // disco fuori / dentro la busta
+  if (P.dock)   { rx = sx + Sz / 2; ry = sy + Sz / 2; }        // agganciato: sempre al centro della copertina, la segue
+  else if (out) { rx = bsx + Sz * O[0] + P.rx * Sz; ry = bsy + Sz * O[1] + P.ry * Sz; }
+  else          { rx = sx + Sz * I[0]; ry = sy + Sz * I[1]; }
+  const onTop = !!P.dock || (out && rx > sx && rx < sx + Sz && ry > sy && ry < sy + Sz);   // vinile appoggiato sulla copertina
+  const D = Sz * (P.dock ? .9 : .97);
+  L = { Sz, D, rx, ry, out, portrait, onTop, sx, sy, bsx, bsy, O };
   const sl = $('#sleeve').style;
   sl.left = sx + 'px'; sl.top = sy + 'px'; sl.width = sl.height = Sz + 'px';
   sl.transform = out && !onTop ? (portrait ? 'translateY(-2%) rotateX(8deg)' : 'translateX(-6%) rotateY(13deg)') : 'none';
@@ -509,6 +544,9 @@ function showScrub(e, txt) { document.body.classList.add('scrubbing'); const st 
 
 /* ===================== Disco: fisica e scorrimento ===================== */
 const RPM_DEG = 200;            // 33⅓ giri/min = 200°/s
+let rpm = store.get('rpm', 33);  // 45 giri = 270°/s (solo il disco: Spotify suona sempre alla sua velocità)
+const setRpm = v => { rpm = v; store.set('rpm', v); $('#rpmBtn').textContent = v; };
+$('#rpmBtn').onclick = () => setRpm(rpm === 33 ? 45 : 33);
 const SCRUB_MS_PER_TURN = 12000; // un giro di disco con la mano = 12 secondi di brano
 let rot = 0, spinV = 0, scrub = null;
 const recWrap = $('#recordWrap');
@@ -520,7 +558,9 @@ recWrap.addEventListener('pointerdown', e => {
   press = { x: e.clientX, y: e.clientY, last: angAt(e) };
   press.timer = setTimeout(() => {
     if (!press || scrub) return;
-    moving = { x: press.x, y: press.y, P: { ...getPos() } }; press = null;
+    const P = getPos();
+    if (P.dock) { P.dock = false; P.rx = (L.rx - L.bsx) / L.Sz - L.O[0]; P.ry = (L.ry - L.bsy) / L.Sz - L.O[1]; layout(); }
+    moving = { x: press.x, y: press.y, P: { ...P } }; press = null;
     document.body.classList.add('moving'); navigator.vibrate?.(15);
   }, 380);
 });
@@ -544,7 +584,12 @@ recWrap.addEventListener('pointermove', e => {
 });
 const recUp = async () => {
   if (press) clearTimeout(press.timer);
-  if (moving) { moving = null; document.body.classList.remove('moving'); savePos(); return; }
+  if (moving) {
+    moving = null; document.body.classList.remove('moving');
+    // lasciato sopra la copertina → si aggancia al centro (con animazione) e da lì non si muove più
+    if (Math.hypot(L.rx - (L.sx + L.Sz / 2), L.ry - (L.sy + L.Sz / 2)) < L.Sz * .3) { getPos().dock = true; layout(); }
+    savePos(); return;
+  }
   const tapped = press; press = null;
   if (scrub) {
     const s = scrub; scrub = null; document.body.classList.remove('scrubbing');
@@ -575,7 +620,7 @@ sleeveEl.addEventListener('pointerup', sleeveUp); sleeveEl.addEventListener('poi
 recWrap.addEventListener('pointerup', recUp); recWrap.addEventListener('pointercancel', recUp);
 
 /* ===================== Loop ===================== */
-let wasOut = null, lastFrame = performance.now();
+let wasOut = null, lastFrame = performance.now(), lastNeedle = null;
 function frame() {
   const now = performance.now(), dt = Math.min(.1, (now - lastFrame) / 1000); lastFrame = now;
   if (S.playing && !scrub) S.progress = Math.min(S.duration, S.progress + (now - S.lastTick));
@@ -586,7 +631,7 @@ function frame() {
 
   // inerzia: parte in fretta, rallenta piano fino a fermarsi (come un piatto vero)
   const needleDown = S.playing && armDrag === null && out;
-  const target = scrub ? 0 : needleDown ? RPM_DEG : armDrag !== null ? spinV * .5 : 0;
+  const target = scrub ? 0 : needleDown ? RPM_DEG * rpm / 33.333 : armDrag !== null ? spinV * .5 : 0;
   const k = target > spinV ? 2.8 : (armDrag !== null ? 2.2 : .9);
   spinV += (target - spinV) * Math.min(1, k * dt);
   if (spinV < .5 && target === 0) spinV = 0;
@@ -597,7 +642,10 @@ function frame() {
   $('#fill').style.width = (100 * S.progress / S.duration) + '%';
   $('#pos').textContent = fmt(S.progress); $('#dur').textContent = fmt(S.duration);
   $('#playIcon').innerHTML = S.playing ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
-  crackle.update(spinV / RPM_DEG); scratch.tick(dt);
+  crackle.update(Math.min(1, spinV / RPM_DEG)); scratch.tick(dt);
+  if (needleDown !== lastNeedle) { if (lastNeedle !== null) needleSound(needleDown); lastNeedle = needleDown; }
+  document.body.classList.toggle('playing', S.playing);
+  lyrics.tick();
   requestAnimationFrame(frame);
 }
 
@@ -607,6 +655,7 @@ function setTrack(t) {
   $('#title').textContent = t.title || '—'; $('#artist').textContent = t.artist || '—';
   document.title = t.title ? `${t.title} · NK Vinyl` : 'NK Vinyl';
   if (!changed) return;
+  lyrics.load(t);
   const apply = () => { S.art = t.art; loadArt(t.art); };
   if (wasOut) { S.swapUntil = performance.now() + 1100; setTimeout(apply, 900); }
   else apply();
@@ -630,13 +679,91 @@ $('#crackle').checked = crackle.on;
 $('#crackle').onchange = e => crackle.set(e.target.checked);
 document.addEventListener('pointerdown', () => { if (crackle.on) crackle.set(true); }, { once: true });
 
+/* ===================== Audio condiviso + clic della puntina ===================== */
+let AC = null;
+const ac = () => { AC ??= new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; };
+const needleOn = () => store.get('needle', true);
+function needleSound(down) {
+  if (!needleOn() || !AC || AC.state !== 'running') return;
+  const c = AC, t = c.currentTime, len = c.sampleRate * .04 | 0, b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * (down ? .1 : .06)));
+  const n = c.createBufferSource(); n.buffer = b;
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = down ? 900 : 2200;
+  const g = c.createGain(); g.gain.value = down ? .7 : .35; n.connect(hp).connect(g).connect(c.destination); n.start(t);
+  if (down) {   // il "tonfo" morbido della puntina che tocca il disco
+    const o = c.createOscillator(), og = c.createGain();
+    o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(38, t + .16);
+    og.gain.setValueAtTime(.55, t); og.gain.exponentialRampToValueAtTime(.001, t + .2);
+    o.connect(og).connect(c.destination); o.start(t); o.stop(t + .22);
+  }
+}
+$('#needleSnd').checked = needleOn();
+$('#needleSnd').onchange = e => { store.set('needle', e.target.checked); if (e.target.checked) ac(); };
+addEventListener('pointerdown', () => { if (needleOn() || store.get('scratch', true)) ac(); });
+
+/* ===================== Testo sincronizzato (LRCLIB) ===================== */
+const lyrics = (() => {
+  let lines = [], idx = -2, want = '';
+  const el = $('#lyrics'), on = () => store.get('lyrics', true);
+  const parse = txt => (txt || '').split('\n').map(l => { const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/); return m && { t: (+m[1] * 60 + +m[2]) * 1000, s: m[3] }; }).filter(Boolean);
+  const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  async function load(t) {
+    lines = []; idx = -2; el.innerHTML = ''; want = t.id;
+    if (!on() || S.mode !== 'spotify' || !t.title) return;
+    const artist = (t.artist || '').split(',')[0].trim();
+    try {
+      let j = null;
+      const r = await fetch('https://lrclib.net/api/get?' + new URLSearchParams({ track_name: t.title, artist_name: artist, album_name: t.album || '', duration: Math.round(t.duration / 1000) }));
+      if (r.ok) j = await r.json();
+      if (!j?.syncedLyrics) {
+        const r2 = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ track_name: t.title, artist_name: artist }));
+        if (r2.ok) j = (await r2.json()).find(x => x.syncedLyrics && Math.abs(x.duration * 1000 - t.duration) < 8000) || null;
+      }
+      if (want === t.id) lines = parse(j?.syncedLyrics);
+    } catch { }
+  }
+  function tick() {
+    if (!lines.length) return;
+    let i = -1; while (i + 1 < lines.length && lines[i + 1].t <= S.progress + 250) i++;
+    if (i === idx) return; idx = i;
+    const now = i >= 0 ? lines[i].s : '', nx = lines[i + 1]?.s || '';
+    el.innerHTML = now || nx ? `<div class="now">${esc(now || '♪')}</div>${nx ? `<div class="nx">${esc(nx)}</div>` : ''}` : '';
+  }
+  const set = v => { store.set('lyrics', v); document.body.classList.toggle('nolyrics', !v); if (v && S.trackId) load({ id: S.trackId, title: S.title, artist: S.artist, album: S.album, duration: S.duration }); };
+  return { load, tick, set, on };
+})();
+$('#lyricsT').checked = lyrics.on(); document.body.classList.toggle('nolyrics', !lyrics.on());
+$('#lyricsT').onchange = e => lyrics.set(e.target.checked);
+
+/* ===================== Sfondo animato ===================== */
+const bgOn = () => store.get('bgfx', true);
+document.body.classList.toggle('fxbg', bgOn()); $('#bgfxT').checked = bgOn();
+$('#bgfxT').onchange = e => { store.set('bgfx', e.target.checked); document.body.classList.toggle('fxbg', e.target.checked); };
+
+/* ===================== Riflessi che seguono il movimento ===================== */
+const tilt = (() => {
+  const on = () => store.get('tilt', true), root = document.documentElement.style;
+  let asked = false;
+  const setT = deg => root.setProperty('--tilt', clamp(deg, -40, 40).toFixed(1) + 'deg');
+  addEventListener('deviceorientation', e => { if (on() && e.gamma != null) setT(e.gamma * .9 + ((e.beta || 45) - 45) * .4); });
+  addEventListener('pointermove', e => { if (on() && e.pointerType === 'mouse') setT((e.clientX / innerWidth - .5) * 50); });
+  async function ask() {   // iPhone/iPad chiedono il permesso per i sensori, solo dopo un tocco
+    if (asked || !on() || typeof window.DeviceOrientationEvent?.requestPermission !== 'function') return; asked = true;
+    try { if (await DeviceOrientationEvent.requestPermission() !== 'granted') toast('Movimento non consentito: i riflessi restano fermi'); } catch { }
+  }
+  addEventListener('pointerup', ask);
+  return { set(v) { store.set('tilt', v); if (!v) setT(0); else { asked = false; ask(); } }, on };
+})();
+$('#tiltT').checked = tilt.on();
+$('#tiltT').onchange = e => tilt.set(e.target.checked);
+
 /* ===================== Scratch =====================
    Spotify non lascia toccare il suo audio, quindi il suono dello scratch è sintetizzato:
    rumore filtrato + un tono che sale e scende con la velocità della mano. */
 const scratch = (() => {
   let ctx, bp, ng, osc, og, sg, on = store.get('scratch', true), vel = 0, slideV = 0;
   function init() {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx = ac();
     const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
@@ -791,10 +918,8 @@ $('#openSettings').onclick = () => $('#sheet').classList.add('open');
 $('#closeSettings').onclick = () => $('#sheet').classList.remove('open');
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') $('#sheet').classList.remove('open'); };
 $('#resetPos').onclick = () => { store.del(posKey()); POS = null; layout(); };
-$('#vinylOnTop').onclick = () => {   // centra il vinile sulla copertina, leggermente spostato
-  const P = getPos();
-  if (posKey() === 'pos.land') { P.rx = P.sx - .6; P.ry = P.sy + .05; } else { P.rx = P.sx; P.ry = P.sy - .64; }
-  savePos(); layout(); $('#sheet').classList.remove('open');
+$('#vinylOnTop').onclick = () => {   // aggancia il vinile al centro della copertina
+  getPos().dock = true; savePos(); layout(); $('#sheet').classList.remove('open');
 };
 $('#login').onclick = login;
 $('#logout').onclick = () => { store.del('token'); goDemo(); $('#sheet').classList.remove('open'); };
@@ -805,7 +930,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:')) navigator.
 
 /* ===================== Avvio ===================== */
 (async () => {
-  setArm(store.get('arm', 'argento')); markPat();
+  setArm(store.get('arm', 'argento')); markPat(); setRpm(rpm);
   layout();
   await handleRedirect();
   if (store.get('token')) goSpotify(); else goDemo();
