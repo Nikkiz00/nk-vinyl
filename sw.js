@@ -1,5 +1,5 @@
 // NK Vinyl: l'app si apre anche senza rete; le chiamate a Spotify vanno sempre online.
-const CACHE = 'nkvinyl-v3';
+const CACHE = 'nkvinyl-v5';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
