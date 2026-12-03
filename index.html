@@ -255,7 +255,7 @@ const toast = html => $('#toast').innerHTML = html;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const TAU = Math.PI * 2;
 
-const S = { mode: 'demo', playing: false, progress: 0, duration: 1, lastTick: performance.now(),
+const S = { mode: 'demo', hold: 0, playing: false, progress: 0, duration: 1, lastTick: performance.now(),
             trackId: '', albumId: '', title: '', artist: '', album: '', year: '', art: '', swapUntil: 0 };
 
 /* ===================== Colori ===================== */
@@ -543,8 +543,9 @@ const armUp = async () => {
   const a = armDrag; armDrag = null; document.body.classList.remove('dragging', 'scrubbing');
   if (a < TH_OUT - 3) { await ctl.pause(); return; }               // braccio a riposo → il disco rallenta e si ferma
   const frac = clamp((a - TH_OUT) / (TH_IN - TH_OUT), 0, .99);
-  await ctl.seek(frac * S.duration);                                // puntina giù → riparte da lì
-  if (!S.playing) await ctl.play();
+  const wasPlaying = S.playing; S.playing = true;                   // puntina giù → riparte da lì, senza rimbalzi
+  await ctl.seek(frac * S.duration);
+  if (!wasPlaying) await ctl.play();
 };
 grab.addEventListener('pointerup', armUp); grab.addEventListener('pointercancel', armUp);
 function showScrub(e, txt) { document.body.classList.add('scrubbing'); const st = $('#scrubTime'); st.textContent = txt; st.style.left = e.clientX + 'px'; st.style.top = e.clientY + 'px'; }
@@ -871,7 +872,8 @@ async function poll() {
                  album: alb.name || it.show?.name || '', year: (alb.release_date || '').slice(0, 4),
                  art: (alb.images || it.images || [])[0]?.url || '', duration: it.duration_ms });
       S.context = p.context || null;
-      if (armDrag === null && !scrub) { S.progress = p.progress_ms; S.lastTick = performance.now(); S.playing = p.is_playing; }
+      // dopo un comando (braccio, play, pausa, salto) Spotify ci mette un attimo: non ascoltare lo stato vecchio
+      if (armDrag === null && !scrub && performance.now() > S.hold) { S.progress = p.progress_ms; S.lastTick = performance.now(); S.playing = p.is_playing; }
       toast('');
     }
   } catch (e) { if (e.message === 'nologin') { goDemo(); return; } }
@@ -998,12 +1000,13 @@ const queue = (() => {
 })();
 
 /* ===================== Comandi ===================== */
+const hold = () => { S.hold = performance.now() + 3000; };
 const ctl = {
-  async play()  { S.playing = true; S.lastTick = performance.now(); if (S.mode === 'demo') return; try { await api('PUT', '/me/player/play'); } catch { S.playing = false; } },
-  async pause() { S.playing = false; if (S.mode === 'demo') return; try { await api('PUT', '/me/player/pause'); } catch {} },
+  async play()  { S.playing = true; S.lastTick = performance.now(); hold(); if (S.mode === 'demo') return; try { await api('PUT', '/me/player/play'); hold(); } catch { S.playing = false; } },
+  async pause() { S.playing = false; hold(); if (S.mode === 'demo') return; try { await api('PUT', '/me/player/pause'); hold(); } catch {} },
   async next()  { if (S.mode === 'demo') return demo.next(); try { await api('POST', '/me/player/next'); setTimeout(poll, 400); } catch {} },
   async prev()  { if (S.mode === 'demo') return demo.prev(); try { await api('POST', '/me/player/previous'); setTimeout(poll, 400); } catch {} },
-  async seek(ms) { ms = Math.round(ms); S.progress = ms; S.lastTick = performance.now(); if (S.mode === 'demo') return; try { await api('PUT', '/me/player/seek?position_ms=' + ms); } catch {} },
+  async seek(ms) { ms = Math.round(ms); S.progress = ms; S.lastTick = performance.now(); hold(); if (S.mode === 'demo') return; try { await api('PUT', '/me/player/seek?position_ms=' + ms); hold(); } catch {} },
 };
 $('#play').onclick = () => S.playing ? ctl.pause() : ctl.play();
 $('#next').onclick = () => ctl.next();
