@@ -60,7 +60,11 @@
   body.holo .recordWrap .holo { display: block; }
 
   /* ---------- Braccio ---------- */
-  .arm { position: absolute; z-index: 3; overflow: visible; pointer-events: none; }
+  .arm { position: absolute; z-index: 4; overflow: visible; pointer-events: none;
+    transition: left 1s cubic-bezier(.25,.8,.25,1), top 1s cubic-bezier(.25,.8,.25,1); }
+  body.moving .recordWrap, body.moving .sleeve, body.moving .arm { transition: none !important; }
+  body.moving .recordWrap { filter: drop-shadow(0 45px 60px rgba(0,0,0,.75)); cursor: move; }
+  body.moving { cursor: move; }
   .arm .tone { transition: transform 1s cubic-bezier(.3,.7,.2,1); transform-box: view-box; transform-origin: 15px 12px;
     filter: drop-shadow(1px 2px 1.2px rgba(0,0,0,.45)); }
   .arm .grab { pointer-events: all; cursor: grab; }
@@ -171,6 +175,12 @@
     <h3>Effetto vinile</h3>
     <div class="seg" id="patSeg"></div>
     <label class="toggle"><span>Riflessi olografici</span><input type="checkbox" id="holo"></label>
+    <h3>Posizione</h3>
+    <p class="hint">Tieni premuto il vinile per spostarlo (anche sopra la copertina). Trascina la copertina per spostarla un po'.</p>
+    <div class="row" style="margin-top:4px">
+      <button class="btn" id="vinylOnTop">Vinile sopra la copertina</button>
+      <button class="btn" id="resetPos">Ripristina posizioni</button>
+    </div>
     <h3>Braccio</h3>
     <div class="seg" id="armSeg"></div>
     <h3>Suono</h3>
@@ -435,7 +445,11 @@ const tipR = th => { const t = th * Math.PI / 180; return Math.hypot(PIV[0] - AR
 function angleForR(r) { let a = 0, b = 70; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (tipR(m) > r) a = m; else b = m; } return (a + b) / 2; }
 const TH_OUT = angleForR(R_OUT), TH_IN = angleForR(R_IN);
 
-let L = {};
+let L = {}, POS = null;
+const posKey = () => innerHeight > innerWidth * 1.1 ? 'pos.port' : 'pos.land';
+const getPos = () => POS ??= store.get(posKey(), { sx: 0, sy: 0, rx: 0, ry: 0 });
+const savePos = () => store.set(posKey(), getPos());
+addEventListener('resize', () => { POS = null; });
 function layout() {
   const W = innerWidth, H = innerHeight, portrait = H > W * 1.1;
   const out = performance.now() > S.swapUntil;
@@ -449,14 +463,20 @@ function layout() {
     sx = W * .07; sy = Math.max(64, H * .1);
     rx = sx + Sz / 2 + Sz * .06; ry = sy + Sz * (out ? 1.22 : .55);
   }
+  // posizioni scelte dall'utente (in unità della copertina, salvate per verticale/orizzontale)
+  const P = getPos(), bsx = sx, bsy = sy;
+  sx = bsx + P.sx * Sz; sy = bsy + P.sy * Sz;
+  if (!portrait) { rx = out ? bsx + Sz * 1.22 + P.rx * Sz : sx + Sz * .55; ry = out ? bsy + Sz / 2 + P.ry * Sz : sy + Sz / 2; }
+  else           { rx = out ? bsx + Sz * .56 + P.rx * Sz : sx + Sz * .56; ry = out ? bsy + Sz * 1.22 + P.ry * Sz : sy + Sz * .55; }
+  const onTop = out && rx > sx && rx < sx + Sz && ry > sy && ry < sy + Sz;   // vinile appoggiato sulla copertina
   const D = Sz * .97;
-  L = { Sz, D, rx, ry, out, portrait };
+  L = { Sz, D, rx, ry, out, portrait, onTop };
   const sl = $('#sleeve').style;
   sl.left = sx + 'px'; sl.top = sy + 'px'; sl.width = sl.height = Sz + 'px';
-  sl.transform = out ? (portrait ? 'translateY(-2%) rotateX(8deg)' : 'translateX(-6%) rotateY(13deg)') : 'none';
+  sl.transform = out && !onTop ? (portrait ? 'translateY(-2%) rotateX(8deg)' : 'translateX(-6%) rotateY(13deg)') : 'none';
   const rs = $('#recordWrap').style;
-  rs.width = rs.height = D + 'px'; rs.left = (sx + Sz / 2 - D / 2) + 'px'; rs.top = (sy + Sz / 2 - D / 2) + 'px';
-  rs.transform = `translate(${rx - (sx + Sz / 2)}px, ${ry - (sy + Sz / 2)}px)`;
+  rs.width = rs.height = D + 'px'; rs.left = rs.top = '0px'; rs.zIndex = onTop ? 3 : 1;
+  rs.transform = `translate(${rx - D / 2}px, ${ry - D / 2}px)`;
   const u = D / 100, arm = $('#arm').style;
   arm.width = 30 * u + 'px'; arm.height = 100 * u + 'px';
   arm.left = (rx + PIV[0] * D - 15 * u) + 'px'; arm.top = (ry + PIV[1] * D - 12 * u) + 'px';
@@ -492,12 +512,27 @@ const SCRUB_MS_PER_TURN = 12000; // un giro di disco con la mano = 12 secondi di
 let rot = 0, spinV = 0, scrub = null;
 const recWrap = $('#recordWrap');
 const angAt = e => { const r = recWrap.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
+// tocco breve = play · trascina subito = scorri nel brano · tieni premuto ~0,4 s = sposta il vinile
+let press = null, moving = null;
 recWrap.addEventListener('pointerdown', e => {
   e.preventDefault(); recWrap.setPointerCapture(e.pointerId);
-  scrub = { last: angAt(e), ms: S.progress, wasPlaying: S.playing, moved: 0 };
-  spinV = 0;
+  press = { x: e.clientX, y: e.clientY, last: angAt(e) };
+  press.timer = setTimeout(() => {
+    if (!press || scrub) return;
+    moving = { x: press.x, y: press.y, P: { ...getPos() } }; press = null;
+    document.body.classList.add('moving'); navigator.vibrate?.(15);
+  }, 380);
 });
 recWrap.addEventListener('pointermove', e => {
+  if (moving) {
+    const P = getPos();
+    P.rx = clamp(moving.P.rx + (e.clientX - moving.x) / L.Sz, -2.2, 1.2);
+    P.ry = clamp(moving.P.ry + (e.clientY - moving.y) / L.Sz, -1.6, 1.6);
+    layout(); return;
+  }
+  if (press && !scrub && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) {
+    clearTimeout(press.timer); scrub = { last: press.last, ms: S.progress, moved: 0 }; press = null;
+  }
   if (!scrub) return;
   let a = angAt(e), d = a - scrub.last; if (d > 180) d -= 360; if (d < -180) d += 360; scrub.last = a;
   rot += d; scrub.moved += Math.abs(d);
@@ -506,11 +541,35 @@ recWrap.addEventListener('pointermove', e => {
   if (scrub.moved > 3) showScrub(e, (d >= 0 ? '⏩ ' : '⏪ ') + fmt(scrub.ms));
 });
 const recUp = async () => {
-  if (!scrub) return;
-  const s = scrub; scrub = null; document.body.classList.remove('scrubbing');
-  if (s.moved > 3) await ctl.seek(s.ms);
-  else if (!S.playing) await ctl.play();          // tocco semplice sul disco fermo = play
+  if (press) clearTimeout(press.timer);
+  if (moving) { moving = null; document.body.classList.remove('moving'); savePos(); return; }
+  const tapped = press; press = null;
+  if (scrub) {
+    const s = scrub; scrub = null; document.body.classList.remove('scrubbing');
+    if (s.moved > 3) await ctl.seek(s.ms);
+    return;
+  }
+  if (tapped && !S.playing) await ctl.play();       // tocco semplice sul disco fermo = play
 };
+
+// copertina: si sposta leggermente trascinandola; un tocco = play/pausa
+const sleeveEl = $('#sleeve'); let sdrag = null;
+sleeveEl.addEventListener('pointerdown', e => { e.preventDefault(); sleeveEl.setPointerCapture(e.pointerId); sdrag = { x: e.clientX, y: e.clientY, P: { ...getPos() }, moved: false }; });
+sleeveEl.addEventListener('pointermove', e => {
+  if (!sdrag) return;
+  const dx = e.clientX - sdrag.x, dy = e.clientY - sdrag.y;
+  if (!sdrag.moved && Math.hypot(dx, dy) > 5) { sdrag.moved = true; document.body.classList.add('moving'); }
+  if (!sdrag.moved) return;
+  const P = getPos();
+  P.sx = clamp(sdrag.P.sx + dx / L.Sz, -.35, .35); P.sy = clamp(sdrag.P.sy + dy / L.Sz, -.35, .35);
+  layout();
+});
+const sleeveUp = () => {
+  if (!sdrag) return;
+  const s = sdrag; sdrag = null; document.body.classList.remove('moving');
+  if (s.moved) savePos(); else S.playing ? ctl.pause() : ctl.play();
+};
+sleeveEl.addEventListener('pointerup', sleeveUp); sleeveEl.addEventListener('pointercancel', sleeveUp);
 recWrap.addEventListener('pointerup', recUp); recWrap.addEventListener('pointercancel', recUp);
 
 /* ===================== Loop ===================== */
@@ -666,7 +725,6 @@ $('#play').onclick = () => S.playing ? ctl.pause() : ctl.play();
 $('#next').onclick = () => ctl.next();
 $('#prev').onclick = () => ctl.prev();
 $('#progress').onclick = e => ctl.seek(e.clientX / innerWidth * S.duration);
-$('#sleeve').onclick = () => S.playing ? ctl.pause() : ctl.play();
 addEventListener('keydown', e => { if (e.target.closest('input')) return; if (e.code === 'Space') { e.preventDefault(); $('#play').click(); } if (e.code === 'ArrowRight') ctl.next(); if (e.code === 'ArrowLeft') ctl.prev(); });
 
 // Apri Spotify: app installata (spotify:) con ripiego sul web player
@@ -686,6 +744,12 @@ $('#fsBtn').onclick = () => document.fullscreenElement ? document.exitFullscreen
 $('#openSettings').onclick = () => $('#sheet').classList.add('open');
 $('#closeSettings').onclick = () => $('#sheet').classList.remove('open');
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') $('#sheet').classList.remove('open'); };
+$('#resetPos').onclick = () => { store.del(posKey()); POS = null; layout(); };
+$('#vinylOnTop').onclick = () => {   // centra il vinile sulla copertina, leggermente spostato
+  const P = getPos();
+  if (posKey() === 'pos.land') { P.rx = P.sx - .6; P.ry = P.sy + .05; } else { P.rx = P.sx; P.ry = P.sy - .64; }
+  savePos(); layout(); $('#sheet').classList.remove('open');
+};
 $('#login').onclick = login;
 $('#logout').onclick = () => { store.del('token'); goDemo(); $('#sheet').classList.remove('open'); };
 
